@@ -126,6 +126,7 @@ npm run verify:s2.7    # 界面的验收（API key 保密 / 模型列表 / 会�
 npm run verify:s3      # 模型接入层验收（**需要 DEEPSEEK_API_KEY**，对着真实端点跑）
 npm run verify:s4      # 工具层验收（直接调工具，不消耗 token）
 npm run verify:s4 -- --with-model   # 额外跑"接进主循环"，会调用模型
+npm run verify:orchestration        # 多 Agent 编排验收（worktree / 校验 / 账本 / 恢复，不消耗 token）
 ```
 
 ## 六、技术栈
