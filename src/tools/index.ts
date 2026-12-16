@@ -10,19 +10,43 @@
 
 import type { ModelToolSpec } from '../llm/types.ts'
 import { editTool } from './edit.ts'
+import { listTasksTool, spawnTaskTool, waitTasksTool } from './orchestrate.ts'
 import { readFileTool } from './read-file.ts'
 import { runCommandTool } from './run-command.ts'
-import { fail, type ToolContext, type ToolDefinition, type ToolResult } from './types.ts'
+import {
+  fail,
+  type ToolAudience,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolResult,
+} from './types.ts'
 
-const REGISTRY: readonly ToolDefinition[] = [readFileTool, editTool, runCommandTool]
+const REGISTRY: readonly ToolDefinition[] = [
+  readFileTool,
+  editTool,
+  runCommandTool,
+  spawnTaskTool,
+  waitTasksTool,
+  listTasksTool,
+]
 
-/** 给模型的工具说明。顺序稳定，且**只包含名字、描述、schema** —— 不含凭据、路径、状态 */
-export function toolSpecs(): ModelToolSpec[] {
-  return REGISTRY.map((tool) => tool.spec)
+/**
+ * 给模型的工具说明。顺序稳定，且**只包含名字、描述、schema** —— 不含凭据、路径、状态。
+ *
+ * `audience` 省略时返回全部（兼容旧调用）；主控 turn 传 'master'，worker 传 'worker'。
+ * 注意：顺序就是请求里工具声明的顺序，必须稳定（前缀缓存，AGENTS.md 硬约束 5）。
+ */
+export function toolSpecs(audience?: ToolAudience): ModelToolSpec[] {
+  return select(audience).map((tool) => tool.spec)
 }
 
-export function toolNames(): string[] {
-  return REGISTRY.map((tool) => tool.spec.name)
+export function toolNames(audience?: ToolAudience): string[] {
+  return select(audience).map((tool) => tool.spec.name)
+}
+
+function select(audience?: ToolAudience): readonly ToolDefinition[] {
+  if (audience === undefined) return REGISTRY
+  return REGISTRY.filter((tool) => tool.audience === undefined || tool.audience.includes(audience))
 }
 
 export function findTool(name: string): ToolDefinition | null {

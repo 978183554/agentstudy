@@ -55,6 +55,12 @@ export const TOOL_ERROR = {
   // 兜底
   TOOL_UNKNOWN: 'TOOL_UNKNOWN',
   TOOL_INTERNAL: 'TOOL_INTERNAL',
+
+  // 编排
+  ORCHESTRATOR_UNAVAILABLE: 'ORCHESTRATOR_UNAVAILABLE',
+  TASK_CONFLICT: 'TASK_CONFLICT',
+  TASK_FAILED: 'TASK_FAILED',
+  TASK_NOT_FOUND: 'TASK_NOT_FOUND',
 } as const
 
 export type ToolErrorCode = (typeof TOOL_ERROR)[keyof typeof TOOL_ERROR]
@@ -80,13 +86,32 @@ export interface ToolContext {
   readonly signal: AbortSignal
   /** 默认超时（毫秒） */
   readonly defaultTimeoutMs: number
+  /** 只有主控会话的 turn 会传：编排类工具通过它派发/等待任务 */
+  readonly orchestrator?: OrchestratorApi
 }
+
+/**
+ * 编排层暴露给工具层的窄接口。
+ *
+ * 工具层不认识 SessionStore / turn runner，只通过这个接口把「派任务、等任务、查账本」
+ * 交回编排层 —— 依赖方向仍然是工具层 → 编排层（通过注入），而不是反向 import。
+ */
+export interface OrchestratorApi {
+  spawnTask(args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult>
+  waitTasks(args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult>
+  listTasks(): ToolResult
+}
+
+/** 工具面向谁：主控（master）还是执行子 Agent（worker） */
+export type ToolAudience = 'master' | 'worker'
 
 export interface ToolDefinition {
   /** 给模型的说明（名字、描述、JSON Schema） */
   readonly spec: ModelToolSpec
   /** 是否修改磁盘。只读模式下会被拦下 */
   readonly mutates: boolean
+  /** 这个工具对谁可见。缺省表示主控和 worker 都能用 */
+  readonly audience?: readonly ToolAudience[]
   /** 执行。**不许抛异常**，失败请返回带 code 的结果 */
   readonly run: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolResult>
 }

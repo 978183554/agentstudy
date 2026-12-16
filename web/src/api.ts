@@ -34,6 +34,43 @@ export interface SessionDetail {
   model: string | null
   defaultModel: string
   messages: Message[]
+  /** 任务账本投影（编排层写入的 task/* 事件折叠而来） */
+  tasks: TaskItem[]
+}
+
+export interface TaskCheck {
+  name: string
+  result: 'PASS' | 'FAIL' | 'SKIP'
+  detail: string
+}
+
+export interface TaskVerdict {
+  taskId: string
+  verdict: 'PASS' | 'FAIL' | 'STALE' | 'NEED_HUMAN'
+  checks: TaskCheck[]
+  reasons: string[]
+}
+
+export interface TaskItem {
+  taskId: string
+  goal: string
+  writeSet: string[]
+  acceptance: { command: string; expectExit: number } | null
+  baseCommit: string | null
+  status: string
+  childSessionId: string | null
+  worktree: string | null
+  result: {
+    taskId: string
+    status: string
+    conclusion: string
+    patch: string
+    evidence: unknown[]
+    assumptions: { path: string }[]
+  } | null
+  verdict: TaskVerdict | null
+  applied: boolean
+  reason: string | null
 }
 
 export interface SessionSummary {
@@ -172,6 +209,16 @@ export const api = {
 
   abortTurn: (sessionId: string): Promise<{ aborted: boolean }> =>
     post('/api/turn/abort', { sessionId }) as unknown as Promise<{ aborted: boolean }>,
+
+  setSandbox: (
+    sessionId: string,
+    mode: 'read-only' | 'workspace-write' | 'danger-full-access',
+  ): Promise<{ sessionId: string; mode: string; seq: number }> =>
+    post('/api/session/sandbox', { sessionId, mode }) as unknown as Promise<{
+      sessionId: string
+      mode: string
+      seq: number
+    }>,
 
   setModel: (sessionId: string, model: string): Promise<{ model: string; seq: number }> =>
     post('/api/session/model', { sessionId, model }) as unknown as Promise<{

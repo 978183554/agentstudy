@@ -17,6 +17,7 @@
     "verify:s2.7": "node scripts/verify-s2.7.ts",
     "verify:s3": "node scripts/verify-s3.ts",
     "verify:s4": "node scripts/verify-s4.ts",
+    "verify:orchestration": "node scripts/verify-orchestration.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json"
   },
   "dependencies": {

@@ -18,6 +18,7 @@ import { SESSION_CONTEXT } from '../prompt/system.ts'
 import type { SessionLog } from '../session/log.ts'
 import type { ContentBlock, LiveEvent, TokenUsage } from '../session/types.ts'
 import { runTool } from '../tools/index.ts'
+import type { OrchestratorApi } from '../tools/types.ts'
 
 /** 单次回复的输出上限。留足空间，但不让它无限写下去。 */
 const DEFAULT_MAX_TOKENS = 8192
@@ -72,6 +73,8 @@ export interface TurnDeps {
   readonly maxTokens?: number
   /** 工具默认超时，工具自己声明的以它为上限 */
   readonly toolTimeoutMs?: number
+  /** 主控会话才有：编排类工具通过它派发 / 等待任务 */
+  readonly orchestrator?: OrchestratorApi
 }
 
 export interface TurnHandle {
@@ -432,6 +435,7 @@ async function runTurn(
           mode: log.state.sandboxMode,
           signal: controller.signal,
           defaultTimeoutMs: deps.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
+          ...(deps.orchestrator === undefined ? {} : { orchestrator: deps.orchestrator }),
         })
         const durationMs = Date.now() - started
 
@@ -490,4 +494,3 @@ function asArgs(raw: unknown): Record<string, unknown> {
   }
   return { value: raw }
 }
-

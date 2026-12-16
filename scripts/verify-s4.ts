@@ -536,10 +536,15 @@ async function checkTruncate(): Promise<void> {
 /* --------------------------------------------- 8. 注册表与异常兜底 */
 
 async function checkRegistry(root: string): Promise<void> {
-  const names = toolNames()
+  const names = toolNames('worker')
   assert(
     JSON.stringify(names) === JSON.stringify(['read_file', 'edit', 'run_command']),
-    `工具集与顺序应当是固定的三个，实际 ${names.join(',')}`,
+    `worker 工具集与顺序应当是固定的三个，实际 ${names.join(',')}`,
+  )
+  const masterNames = toolNames('master')
+  assert(
+    JSON.stringify(masterNames) === JSON.stringify(['read_file', 'spawn_task', 'wait_tasks', 'list_tasks']),
+    `主控工具集与顺序应当是固定的四个，实际 ${masterNames.join(',')}`,
   )
 
   // 不认识的工具名 → 明确告诉它有哪些
@@ -556,7 +561,7 @@ async function checkRegistry(root: string): Promise<void> {
   assert(badArg.isError && badArg.code === 'ARGS_INVALID', `应报 ARGS_INVALID，实际 ${String(badArg.code)}`)
 
   record('8. 注册表静态固定，且工具永不让会话崩掉', true, [
-    `工具集固定为 ${names.join(' / ')}（编译期静态，无运行期注册）`,
+    `worker 工具集：${names.join(' / ')}；主控工具集：${masterNames.join(' / ')}（编译期静态，无运行期注册）`,
     `不认识的工具名 → TOOL_UNKNOWN 并列出可用工具`,
     `工具内部抛异常 → 被兜成 TOOL_INTERNAL，会话不受影响`,
     `参数类型错 → ARGS_INVALID`,

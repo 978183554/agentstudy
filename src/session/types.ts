@@ -128,6 +128,92 @@ export interface CompactionData {
 }
 
 // ---------------------------------------------------------------------------
+// 多 Agent 编排（ORCHESTRATION-DESIGN.md）的任务事件
+//
+// 任务账本不是第二份数据库：它也是这些事件在会话日志里的投影。
+// 事件只描述「任务发生了什么」，当前状态由 projection.ts 算出来。
+// ---------------------------------------------------------------------------
+
+/** 任务状态机的取值。终态：DONE / FAILED / STALE / NEED_HUMAN / CANCELLED / UNKNOWN */
+export type TaskStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'RETURNED'
+  | 'ACCEPTED'
+  | 'APPLIED'
+  | 'DONE'
+  | 'FAILED'
+  | 'STALE'
+  | 'NEED_HUMAN'
+  | 'CANCELLED'
+  | 'UNKNOWN'
+
+export interface TaskAcceptanceData {
+  readonly command: string
+  readonly expectExit: number
+}
+
+export interface TaskCreateData {
+  readonly taskId: string
+  readonly goal: string
+  /** 允许改动的文件（相对工作区、以 / 分隔） */
+  readonly writeSet: readonly string[]
+  readonly acceptance: TaskAcceptanceData | null
+  readonly baseCommit: string | null
+}
+
+export interface TaskDispatchData {
+  readonly taskId: string
+  readonly childSessionId: string
+  readonly worktree: string
+}
+
+export type AgentEvidenceData =
+  | { readonly kind: 'command'; readonly command: string; readonly exitCode?: number; readonly output?: string }
+  | { readonly kind: 'file'; readonly path: string; readonly line?: number }
+  | { readonly kind: 'text'; readonly text: string }
+
+export interface AgentAssumptionData {
+  readonly path: string
+}
+
+export interface AgentResultData {
+  readonly taskId: string
+  readonly status: 'DONE' | 'FAILED'
+  readonly conclusion: string
+  readonly evidence: readonly AgentEvidenceData[]
+  readonly patch: string
+  readonly assumptions: readonly AgentAssumptionData[]
+}
+
+export interface VerdictCheckData {
+  readonly name: string
+  readonly result: 'PASS' | 'FAIL' | 'SKIP'
+  readonly detail: string
+}
+
+export type VerdictKind = 'PASS' | 'FAIL' | 'STALE' | 'NEED_HUMAN'
+
+export interface VerdictData {
+  readonly taskId: string
+  readonly verdict: VerdictKind
+  readonly checks: readonly VerdictCheckData[]
+  readonly reasons: readonly string[]
+}
+
+export interface TaskApplyData {
+  readonly taskId: string
+  readonly applied: boolean
+  readonly detail: string
+}
+
+export interface TaskCloseData {
+  readonly taskId: string
+  readonly status: TaskStatus
+  readonly reason: string
+}
+
+// ---------------------------------------------------------------------------
 // 事件类型表
 // ---------------------------------------------------------------------------
 
@@ -146,6 +232,12 @@ export interface EventDataMap {
   'approval/request': ApprovalRequestData
   'approval/decision': ApprovalDecisionData
   compaction: CompactionData
+  'task/create': TaskCreateData
+  'task/dispatch': TaskDispatchData
+  'task/result': AgentResultData
+  'task/verdict': VerdictData
+  'task/apply': TaskApplyData
+  'task/close': TaskCloseData
 }
 
 export type SessionEventType = keyof EventDataMap
@@ -171,6 +263,12 @@ const EVENT_TYPE_INDEX: Record<SessionEventType, true> = {
   'approval/request': true,
   'approval/decision': true,
   compaction: true,
+  'task/create': true,
+  'task/dispatch': true,
+  'task/result': true,
+  'task/verdict': true,
+  'task/apply': true,
+  'task/close': true,
 }
 
 export const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(Object.keys(EVENT_TYPE_INDEX))

@@ -732,3 +732,80 @@ button {
 .feedback.bad {
   color: var(--bad);
 }
+
+/* 任务面板（多 Agent 编排的账本投影） */
+.tasks-panel {
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  padding: 6px 16px;
+  max-height: 180px;
+  overflow: auto;
+  flex: none;
+}
+
+.tasks-summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  list-style: none;
+}
+
+.tasks-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.task-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+
+.task-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.task-badge.ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.task-badge.bad {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+.task-badge.wait {
+  color: var(--wait);
+  border-color: var(--wait);
+}
+
+.task-badge.muted {
+  color: var(--muted);
+}
+
+.task-id {
+  flex: none;
+  color: var(--muted);
+}
+
+.task-goal {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-reason {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

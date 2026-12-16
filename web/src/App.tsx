@@ -13,6 +13,7 @@ import { MessageRow } from './MessageRow.tsx'
 import { NewSessionDialog } from './NewSessionDialog.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { Sidebar } from './Sidebar.tsx'
+import { TaskPanel } from './TaskPanel.tsx'
 import { useSessionStream } from './useSessionStream.ts'
 
 const LAST_SESSION_KEY = 'agent.lastSessionId'
@@ -261,6 +262,19 @@ export function App(): React.JSX.Element {
     [sessionId, loadDetail, loadSessions],
   )
 
+  const switchSandbox = useCallback(
+    async (mode: 'read-only' | 'workspace-write' | 'danger-full-access'): Promise<void> => {
+      if (sessionId === null) return
+      try {
+        await api.setSandbox(sessionId, mode)
+        await loadDetail(sessionId)
+      } catch (err) {
+        setProblem(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [sessionId, loadDetail],
+  )
+
   // ---------------------------------------------------------------------
   // 画
   // ---------------------------------------------------------------------
@@ -361,6 +375,8 @@ export function App(): React.JSX.Element {
           </div>
         ) : null}
 
+        <TaskPanel tasks={detail?.tasks ?? []} />
+
         <main className="stream" ref={streamRef} onScroll={onStreamScroll}>
           <div className="stream-inner">
             {sessionId === null ? (
@@ -422,6 +438,21 @@ export function App(): React.JSX.Element {
                 }}
               />
               <div className="composer-tools">
+                <label className="model-pick" title="权限模式：默认只读；可写工作区才能改文件">
+                  <select
+                    value={detail?.sandboxMode ?? 'read-only'}
+                    onChange={(event) => {
+                      void switchSandbox(
+                        event.target.value as 'read-only' | 'workspace-write' | 'danger-full-access',
+                      )
+                    }}
+                    disabled={sessionId === null}
+                  >
+                    <option value="read-only">只读</option>
+                    <option value="workspace-write">可写工作区</option>
+                    <option value="danger-full-access">完全放开</option>
+                  </select>
+                </label>
                 <label className="model-pick" title="换这个会话的模型（会被记进历史）">
                   <select
                     value={models.list.some((m) => m.id === currentModel) ? currentModel : ''}

@@ -35,6 +35,7 @@ const TRANSIENT_CODES = new Set(['EACCES', 'EBUSY', 'EPERM'])
 
 export const editTool: ToolDefinition = {
   mutates: true,
+  audience: ['worker'],
 
   spec: {
     name: 'edit',

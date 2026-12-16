@@ -16,12 +16,16 @@
 
 import {
   isEventType,
+  type AgentResultData,
   type ContentBlock,
   type RawEvent,
   type SandboxMode,
   type Seq,
   type SessionMetaData,
   type SessionEventType,
+  type TaskAcceptanceData,
+  type TaskStatus,
+  type VerdictData,
 } from './types.ts'
 
 /**
@@ -56,11 +60,33 @@ export type Message =
 /** 会进入模型上下文的一条消息。`deriveMessages` 返回的就是它。 */
 export type SessionMessage = Message
 
+/**
+ * 任务账本里的一条记录 —— 由 `task/*` 事件折叠出来的投影。
+ *
+ * 它不是存起来的另一个真相源：删掉这份 state，用日志重放必须得到同样的结果。
+ */
+export interface TaskView {
+  readonly taskId: string
+  readonly goal: string
+  readonly writeSet: readonly string[]
+  readonly acceptance: TaskAcceptanceData | null
+  readonly baseCommit: string | null
+  readonly status: TaskStatus
+  readonly childSessionId: string | null
+  readonly worktree: string | null
+  readonly result: AgentResultData | null
+  readonly verdict: VerdictData | null
+  readonly applied: boolean
+  readonly reason: string | null
+}
+
 export interface SessionState {
   readonly lastSeq: Seq
   readonly meta: SessionMetaData | null
   /** 会送给模型的部分。只有下面白名单里的事件能改变它。 */
   readonly messages: readonly Message[]
+  /** 任务账本（只用于控制面与界面；不会进入模型上下文） */
+  readonly tasks: Readonly<Record<string, TaskView>>
   readonly openTurn: number | null
   readonly lastStep: number | null
   readonly sandboxMode: SandboxMode | null
@@ -72,6 +98,7 @@ export const INITIAL_STATE: SessionState = {
   lastSeq: 0,
   meta: null,
   messages: [],
+  tasks: {},
   openTurn: null,
   lastStep: null,
   sandboxMode: null,
@@ -174,6 +201,105 @@ export function applyEvent(state: SessionState, event: RawEvent): SessionState {
 
   if (isEventType(event, 'model/change')) {
     return { ...next, model: event.data.model }
+  }
+
+  // ---- 任务事件：只改任务账本，不改模型可见的消息序列 ----------------------
+  if (isEventType(event, 'task/create')) {
+    const data = event.data
+    return {
+      ...next,
+      tasks: {
+        ...state.tasks,
+        [data.taskId]: {
+          taskId: data.taskId,
+          goal: data.goal,
+          writeSet: data.writeSet,
+          acceptance: data.acceptance,
+          baseCommit: data.baseCommit,
+          status: 'QUEUED',
+          childSessionId: null,
+          worktree: null,
+          result: null,
+          verdict: null,
+          applied: false,
+          reason: null,
+        } satisfies TaskView,
+      },
+    }
+  }
+
+  if (isEventType(event, 'task/dispatch')) {
+    const task = state.tasks[event.data.taskId]
+    if (task === undefined) return next
+    return {
+      ...next,
+      tasks: {
+        ...state.tasks,
+        [task.taskId]: {
+          ...task,
+          status: 'RUNNING',
+          childSessionId: event.data.childSessionId,
+          worktree: event.data.worktree,
+        },
+      },
+    }
+  }
+
+  if (isEventType(event, 'task/result')) {
+    const task = state.tasks[event.data.taskId]
+    if (task === undefined) return next
+    return {
+      ...next,
+      tasks: {
+        ...state.tasks,
+        [task.taskId]: { ...task, status: 'RETURNED', result: event.data },
+      },
+    }
+  }
+
+  if (isEventType(event, 'task/verdict')) {
+    const task = state.tasks[event.data.taskId]
+    if (task === undefined) return next
+    const status: TaskStatus =
+      event.data.verdict === 'PASS'
+        ? 'ACCEPTED'
+        : event.data.verdict === 'STALE'
+          ? 'STALE'
+          : event.data.verdict === 'NEED_HUMAN'
+            ? 'NEED_HUMAN'
+            : 'FAILED'
+    return {
+      ...next,
+      tasks: { ...state.tasks, [task.taskId]: { ...task, status, verdict: event.data } },
+    }
+  }
+
+  if (isEventType(event, 'task/apply')) {
+    const task = state.tasks[event.data.taskId]
+    if (task === undefined) return next
+    return {
+      ...next,
+      tasks: {
+        ...state.tasks,
+        [task.taskId]: {
+          ...task,
+          applied: event.data.applied,
+          status: event.data.applied ? 'APPLIED' : 'FAILED',
+        },
+      },
+    }
+  }
+
+  if (isEventType(event, 'task/close')) {
+    const task = state.tasks[event.data.taskId]
+    if (task === undefined) return next
+    return {
+      ...next,
+      tasks: {
+        ...state.tasks,
+        [task.taskId]: { ...task, status: event.data.status, reason: event.data.reason },
+      },
+    }
   }
 
   // compaction 在 M2 才实现：那时这里会变成「记录一个被压缩的区间」，

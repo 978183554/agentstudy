@@ -523,6 +523,25 @@ const SAMPLE_DATA: Record<SessionEventType, unknown> = {
   'approval/request': { requestId: 'r1', target: 'run_command: ls', args: {} },
   'approval/decision': { requestId: 'r1', decision: 'allow', scope: 'once' },
   compaction: { fromSeq: 1, toSeq: 10, summary: '摘要' },
+  'task/create': {
+    taskId: 'task-001',
+    goal: '示例任务',
+    writeSet: ['a.ts'],
+    acceptance: null,
+    baseCommit: 'abc123',
+  },
+  'task/dispatch': { taskId: 'task-001', childSessionId: 'child-1', worktree: '/tmp/wt' },
+  'task/result': {
+    taskId: 'task-001',
+    status: 'DONE',
+    conclusion: '改好了',
+    evidence: [],
+    patch: '',
+    assumptions: [],
+  },
+  'task/verdict': { taskId: 'task-001', verdict: 'PASS', checks: [], reasons: [] },
+  'task/apply': { taskId: 'task-001', applied: true, detail: '已应用' },
+  'task/close': { taskId: 'task-001', status: 'DONE', reason: '完成' },
 }
 
 function sampleEvent(type: SessionEventType, seq: number): RawEvent {

@@ -39,6 +39,7 @@ const DEATH_POLL_ATTEMPTS = 200
 
 export const runCommandTool: ToolDefinition = {
   mutates: false,
+  audience: ['worker'],
 
   spec: {
     name: 'run_command',

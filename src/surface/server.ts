@@ -21,10 +21,11 @@ import { readFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import type { SessionLog } from '../session/log.ts'
 import { SessionOpenError, type SessionStore } from '../session/store.ts'
-import type { RawEvent } from '../session/types.ts'
+import type { RawEvent, SandboxMode } from '../session/types.ts'
 import { maskApiKey, type ApiKeySource, type Settings } from '../storage/settings.ts'
 import { abortSession, attachLive, isBusy, startTurn } from '../orchestrate/turn.ts'
-import { SYSTEM_PROMPT } from '../prompt/system.ts'
+import { createOrchestrator, type Orchestrator } from '../orchestrate/orchestrator.ts'
+import { MASTER_SYSTEM_PROMPT } from '../prompt/system.ts'
 import { toolSpecs } from '../tools/index.ts'
 
 const COOKIE_NAME = 'agent_token'
@@ -157,6 +158,27 @@ export interface ServerDeps {
 export function createServer(deps: ServerDeps): Hono {
   const startedAt = Date.now()
   const app = new Hono()
+
+  /**
+   * 每个会话的编排器（内存缓存）。编排器本身不做推理，只是把任务事件写进
+   * 该会话的日志、并驱动子会话运行。进程重启后由编排器构造时的对账把未完成任务标成 UNKNOWN。
+   */
+  const orchestrators = new Map<string, Orchestrator>()
+  const orchestratorFor = (log: SessionLog): Orchestrator => {
+    const existing = orchestrators.get(log.sessionId)
+    if (existing !== undefined) return existing
+    const workspace = log.state.meta?.workspace ?? deps.workspace
+    const created = createOrchestrator({
+      store: deps.store,
+      masterLog: log,
+      masterWorkspace: workspace,
+      worktreesRoot: join(deps.store.root, 'worktrees'),
+      model: () => log.state.model ?? deps.defaultModel(),
+      apiKey: () => deps.resolveApiKey().key,
+    })
+    orchestrators.set(log.sessionId, created)
+    return created
+  }
 
   const authorized = (c: Context): boolean => {
     const queryToken = c.req.query('t')
@@ -415,6 +437,8 @@ export function createServer(deps: ServerDeps): Hono {
       /** 新建这个会话时进程的默认模型，供上面为 null 时兜底 */
       defaultModel: deps.defaultModel(),
       messages: state.messages,
+      /** 任务账本（只读投影；编排层写入的是 task/* 事件） */
+      tasks: Object.values(state.tasks),
     })
   })
 
@@ -435,6 +459,26 @@ export function createServer(deps: ServerDeps): Hono {
       // 记成事件而不是只改设置：这句话是哪个模型答的，属于历史，不能被后来的改动追认
       const event = log.append('model/change', { model, by: 'user' })
       return c.json({ sessionId: log.sessionId, model, seq: event.seq })
+    } catch (err) {
+      return c.json({ error: messageOf(err) }, 400)
+    }
+  })
+
+  // --- 切换这个会话的权限模式（默认只读；可写必须显式开启） -----------------
+  app.post('/api/session/sandbox', async (c) => {
+    if (!authorized(c)) return unauthorized(c)
+    try {
+      const body = await readJsonBody(c)
+      const raw = body['mode']
+      const allowed: readonly SandboxMode[] = ['read-only', 'workspace-write', 'danger-full-access']
+      if (typeof raw !== 'string' || !allowed.includes(raw as SandboxMode)) {
+        return c.json({ error: 'mode 只能是 read-only / workspace-write / danger-full-access' }, 400)
+      }
+      const mode = raw as SandboxMode
+      const log = await resolveLog(c, body['sessionId'])
+      if (isOpenFailure(log)) return c.json({ error: log.error, code: log.code }, log.status)
+      const event = log.append('sandbox/mode', { mode })
+      return c.json({ sessionId: log.sessionId, mode, seq: event.seq })
     } catch (err) {
       return c.json({ error: messageOf(err) }, 400)
     }
@@ -478,13 +522,16 @@ export function createServer(deps: ServerDeps): Hono {
       }
 
       const model = log.state.model ?? deps.defaultModel()
+      const workspace = log.state.meta?.workspace ?? deps.workspace
+      const orchestrator = orchestratorFor(log)
       const handle = startTurn({
         log,
         model,
-        workspace: log.state.meta?.workspace ?? deps.workspace,
+        workspace,
         apiKey: () => deps.resolveApiKey().key,
-        systemPrompt: SYSTEM_PROMPT,
-        tools: toolSpecs(),
+        systemPrompt: MASTER_SYSTEM_PROMPT,
+        tools: toolSpecs('master'),
+        orchestrator,
       })
 
       // 不去等它结束：进度走 SSE。这里只回一个"已经开始了"。

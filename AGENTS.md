@@ -100,9 +100,13 @@
 - [x] **S3** 模型接入层：DeepSeek 适配 + 流式解析 + 思考块 + 中止 + 重试；`npm run verify:s3` 五条全绿（**对着真实端点跑**）
 - [x] **S4** 工具层：`read_file` / `edit` / `run_command` + 统一截断 + 静态注册表 + 接进主循环；`npm run verify:s4` 九条全绿（见 `src/tools/README.md`）
 - [ ] **S5** 编排层接通，前端渲染真实对话 → **M0 完成**
+- [x] **O0–O4** 多 Agent 编排首版（`ORCHESTRATION-DESIGN.md`）：主控 / 执行子 Agent（git worktree）/
+  确定性校验 / 任务账本 / 崩溃恢复；`npm run verify:orchestration` 九条全绿
+- [ ] **O5** 上下文按需加载（分段摘要索引 + 展开）
 
 S5 之后才允许开始 M1（审批 / 路径边界 / 中断 / 分页 / resume / AGENTS.md 注入 / 目录浏览器）。
-**在 M1 跑起来之前，不许实现任何压缩、子 agent、MCP、workflow、沙箱、终端相关代码。**
+**在 M1 跑起来之前，不许实现任何压缩、MCP、workflow、沙箱、终端相关代码。**
+（O0–O4 的编排与子 agent 是按用户要求先行实现的，其余仍按原顺序补。）
 
 ---
 
