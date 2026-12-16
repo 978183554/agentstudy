@@ -1,0 +1,18 @@
+node_modules/
+dist/
+*.local
+.env
+.env.*
+!.env.example
+
+# 本地运行时数据：会话日志、配置
+.data/
+sessions/
+*.jsonl
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
