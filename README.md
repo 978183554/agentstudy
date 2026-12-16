@@ -19,15 +19,25 @@
 
 ## 快速开始
 
-```bash
+```powershell
+# Windows 一键：自动装依赖、构建前端、启动并打开浏览器
+.\start.cmd
+# 或指定工作区（多 Agent 编排要求工作区是 git 仓库根目录）
+.\start.cmd D:\work\your-repo
+
+# 或者手动
 npm install
+npm run build            # 构建前端（不构建则回退到内置页面）
 npm start                # 起服务并打开浏览器（打印带 token 的 URL）
+npm start -- --workspace D:\work\your-repo --port 4319 --no-open
+
 npm run typecheck
 npm run verify:s4        # 工具层验收（不消耗 token）
 npm run verify:orchestration   # 多 Agent 编排验收（不消耗 token）
 ```
 
 需要 Node 24。后端零构建，直接 `node src/main.ts` 跑 TypeScript。
+API key 可以在界面左侧「设置」里填，也可以用环境变量 `DEEPSEEK_API_KEY`。
 
 ## 多 Agent 编排怎么用
 
