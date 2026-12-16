@@ -24,7 +24,15 @@
 import { spawn } from 'node:child_process'
 import { checkPath } from './paths.ts'
 import { truncateText } from './truncate.ts'
-import { fail, ok, optionalInt, requireString, type ToolDefinition, type ToolResult } from './types.ts'
+import {
+  fail,
+  isReadOnly,
+  ok,
+  optionalInt,
+  requireString,
+  type ToolDefinition,
+  type ToolResult,
+} from './types.ts'
 
 /** 默认超时。够跑测试，又不至于让会话卡死 */
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -69,6 +77,18 @@ export const runCommandTool: ToolDefinition = {
   },
 
   async run(args, ctx): Promise<ToolResult> {
+    // 只读模式下一律拒绝命令：shell 能做的不只是"读"，没法可靠地把一条命令分类成只读
+    if (isReadOnly(ctx.mode)) {
+      return fail(
+        'PATH_READ_ONLY',
+        [
+          '拒绝执行命令：当前会话是只读模式（或尚未设置权限模式）。',
+          '只读模式下只能读、不能改文件，也不能执行命令。',
+          '如果确实需要跑命令，请让用户把权限模式切到「可写工作区」。',
+        ].join('\n'),
+      )
+    }
+
     const cmdArg = requireString(args, 'command')
     if (!cmdArg.ok) return fail('ARGS_INVALID', cmdArg.message)
 

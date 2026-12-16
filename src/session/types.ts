@@ -213,6 +213,16 @@ export interface TaskCloseData {
   readonly reason: string
 }
 
+/** 主控给用户看的待办清单（M2 的 todo）。控制面数据，不进模型上下文。 */
+export interface TodoItemData {
+  readonly text: string
+  readonly status: 'pending' | 'in_progress' | 'done'
+}
+
+export interface TodoUpdateData {
+  readonly items: readonly TodoItemData[]
+}
+
 // ---------------------------------------------------------------------------
 // 事件类型表
 // ---------------------------------------------------------------------------
@@ -238,6 +248,7 @@ export interface EventDataMap {
   'task/verdict': VerdictData
   'task/apply': TaskApplyData
   'task/close': TaskCloseData
+  'todo/update': TodoUpdateData
 }
 
 export type SessionEventType = keyof EventDataMap
@@ -269,6 +280,7 @@ const EVENT_TYPE_INDEX: Record<SessionEventType, true> = {
   'task/verdict': true,
   'task/apply': true,
   'task/close': true,
+  'todo/update': true,
 }
 
 export const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(Object.keys(EVENT_TYPE_INDEX))

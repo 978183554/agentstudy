@@ -1,6 +1,6 @@
 # 多 Agent 编排系统设计
 
-> 状态：设计稿 + 首版实现（O0–O4 已落地，见文末「实现状态」）。
+> 状态：设计稿 + 首版实现（O0–O5 已落地，见文末「实现状态」）。
 > 本文只解决一个问题：**一台机器、一个工作区、一个对话窗口，怎么让多个编码任务并行推进而互不覆盖。**
 
 ---
@@ -671,13 +671,15 @@ task/tombstone     { taskId, reason, supersededBy? }
 
 ### 已实现
 
-- **角色**：主控 Agent（`MASTER_SYSTEM_PROMPT`，工具 = `read_file` + `spawn_task` / `wait_tasks` / `list_tasks`）；
-  执行子 Agent（`WORKER_SYSTEM_PROMPT`，工具 = `read_file` / `edit` / `run_command`）。
+- **角色**：主控 Agent（`MASTER_SYSTEM_PROMPT`，工具 = `read_file` + `spawn_task` / `wait_tasks` / `list_tasks` /
+  `read_history` / `update_todos`）；执行子 Agent（`WORKER_SYSTEM_PROMPT`，工具 = `read_file` / `edit` /
+  `run_command` / `read_history`）。
 - **隔离**：每个任务一个 `git worktree`，位于 `<store.root>/worktrees/<masterSessionId>/`；任务结束自动清理。
   要求主控工作区是 git 仓库根目录（不支持时明确报 `TASK_FAILED`）。
 - **单写入口**：worker 只改 worktree；主控用 `git diff` 得到补丁，校验通过后 `git apply` 到主工作区。
 - **权限**：默认只读；主控会话必须先在界面上切到「可写工作区」才能派发写任务（`sandbox/mode` 事件）。
-  worker 子会话显式以 `workspace-write` 运行，边界是它的 worktree。
+  worker 子会话继承主控的权限模式，文件边界是它的 worktree；可写模式下命令执行需要用户审批
+  （请求写到主会话日志，界面顶部出现审批卡片；`approval/decision` 落盘后才继续）。
 - **确定性校验**：`write-set-respected`（改出写集拒绝）、`assumptions-valid`（依赖文件被改 → STALE）、
   `patch-applies`、`acceptance`（退出码）、`worker-completed`。
 - **任务账本**：`task/create`、`task/dispatch`、`task/result`、`task/verdict`、`task/apply`、`task/close`
@@ -685,14 +687,15 @@ task/tombstone     { taskId, reason, supersededBy? }
 - **并发**：`spawn_task` 立即返回，可连续派发互不重叠的任务；写集相交被拒绝（`TASK_CONFLICT`）。
 - **取消**：主控 turn 的取消信号传播到 worker turn 与子进程；被取消的任务记 `CANCELLED`。
 - **恢复**：编排器创建时把上次未到终态的任务标 `UNKNOWN`，不自动重试。
+- **上下文**：追加式压缩（`compaction` 事件，摘要不压摘要）；摘要带 fromSeq/toSeq，
+  `read_history` 工具可按区间展开原文（O5）。
 
 ### 尚未实现
 
-- O5「上下文按需加载」（分段摘要索引 + 展开）。
 - 合并子 Agent 与 `NEED_HUMAN` 路径：当前写集相交直接拒绝，不做合并提案。
 - 语义校验层（证据-结论一致性）：当前全部靠确定性检查收口。
-- 审批绑定版本 / 沙箱（依赖 M1）。
+- 审批只按 requestId / target 绑定（同会话总是允许匹配同一 target）；按任务 baseCommit 的版本绑定尚未做。
 - worker 的 fork / 可继续（DSH/CC 的两种高级形态）。
 - 子会话流在界面上的展开查看（目前任务面板只显示摘要）。
 
-验收：`npm run verify:orchestration`（九条，不调用模型，全部通过）。
+验收：`npm run verify:orchestration`（十条，不调用模型，全部通过）。

@@ -70,6 +70,14 @@ export function toModelMessages(messages: readonly SessionMessage[]): ModelMessa
       continue
     }
 
+    if (message.role === 'compaction') {
+      out.push({
+        role: 'system',
+        content: `【较早对话的摘要（覆盖事件 #${message.fromSeq}–#${message.toSeq}）】\n${message.summary}`,
+      })
+      continue
+    }
+
     // 工具结果：找不到对应调用的就丢掉，别让协议层面出现孤儿
     if (!knownCallIds.has(message.callId)) continue
     const text = textOf(message.blocks)

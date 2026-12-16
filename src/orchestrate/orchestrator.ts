@@ -25,6 +25,7 @@ import type {
 } from '../session/types.ts'
 import type { TaskView } from '../session/projection.ts'
 import { WORKER_SYSTEM_PROMPT } from '../prompt/system.ts'
+import { requestApprovalOnLog } from '../policy/approval.ts'
 import { toolSpecs } from '../tools/index.ts'
 import { fail, ok, type OrchestratorApi, type ToolResult } from '../tools/types.ts'
 import { startTurn } from './turn.ts'
@@ -129,6 +130,15 @@ export class Orchestrator implements OrchestratorApi {
         reason: '进程重启，上次运行状态未知，不会自动重试',
       })
     }
+    // 上次进程留下的待批请求已经没有执行者了：按拒绝收口（AGENTS.md 硬约束 6）。
+    for (const approval of Object.values(this.deps.masterLog.state.approvals)) {
+      if (approval.decision !== null) continue
+      this.deps.masterLog.append('approval/decision', {
+        requestId: approval.requestId,
+        decision: 'deny',
+        scope: 'once',
+      })
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -231,7 +241,9 @@ export class Orchestrator implements OrchestratorApi {
       return fail('TASK_FAILED', `创建子会话失败：${messageOf(err)}`)
     }
     // 子 Agent 的工作区就是它自己的 worktree；给子会话显式开启可写，但范围仍受 worktree 边界约束
-    childLog.append('sandbox/mode', { mode: 'workspace-write' })
+    // 子 Agent 的权限跟主控一致：可写工作区下命令需要审批（审批请求会出现在主会话界面），
+    // 完全权限下不再打扰用户。子 Agent 的文件边界仍是它自己的 worktree。
+    childLog.append('sandbox/mode', { mode })
 
     this.deps.masterLog.append('task/dispatch', {
       taskId,
@@ -456,6 +468,9 @@ export class Orchestrator implements OrchestratorApi {
       apiKey: () => this.deps.apiKey(),
       systemPrompt: WORKER_SYSTEM_PROMPT,
       tools: toolSpecs('worker'),
+      audience: 'worker',
+      agentHome: this.deps.store.root,
+      approval: (request, signal) => requestApprovalOnLog(this.deps.masterLog, request, signal),
       ...(this.deps.toolTimeoutMs === undefined ? {} : { toolTimeoutMs: this.deps.toolTimeoutMs }),
     })
     const onAbort = (): void => handle.abort('主控已取消')

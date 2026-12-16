@@ -22,6 +22,35 @@ export type Message =
   | (MessageBase & { role: 'assistant'; blocks: TextBlock[] })
   | (MessageBase & { role: 'tool-call'; callId: string; name: string; args: unknown })
   | (MessageBase & { role: 'tool-result'; callId: string; blocks: TextBlock[]; isError: boolean })
+  | (MessageBase & {
+      role: 'compaction'
+      fromSeq: number
+      toSeq: number
+      summary: string
+    })
+
+export interface ApprovalItem {
+  requestId: string
+  target: string
+  args: unknown
+}
+
+export interface FsEntry {
+  name: string
+  type: 'dir' | 'file'
+}
+
+export interface FsListPayload {
+  path: string
+  absolute: string
+  entries: FsEntry[]
+  truncated: boolean
+}
+
+export interface TodoItem {
+  text: string
+  status: 'pending' | 'in_progress' | 'done'
+}
 
 export interface SessionDetail {
   sessionId: string
@@ -36,6 +65,10 @@ export interface SessionDetail {
   messages: Message[]
   /** 任务账本投影（编排层写入的 task/* 事件折叠而来） */
   tasks: TaskItem[]
+  /** 等待用户决定的审批请求 */
+  pendingApprovals: ApprovalItem[]
+  /** 主控的待办清单 */
+  todos: TodoItem[]
 }
 
 export interface TaskCheck {
@@ -209,6 +242,21 @@ export const api = {
 
   abortTurn: (sessionId: string): Promise<{ aborted: boolean }> =>
     post('/api/turn/abort', { sessionId }) as unknown as Promise<{ aborted: boolean }>,
+
+  decideApproval: (
+    sessionId: string,
+    requestId: string,
+    decision: 'allow' | 'deny',
+    scope: 'once' | 'session',
+  ): Promise<{ seq: number }> =>
+    post('/api/approval', { sessionId, requestId, decision, scope }) as unknown as Promise<{
+      seq: number
+    }>,
+
+  fsList: (sessionId: string, path: string): Promise<FsListPayload> =>
+    request<FsListPayload>(
+      `/api/fs/list?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}`,
+    ),
 
   setSandbox: (
     sessionId: string,

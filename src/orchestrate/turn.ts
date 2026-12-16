@@ -12,13 +12,33 @@
  *   - **同一个会话同一时刻只允许一次 turn**。不然两次回答的交错增量会拼成一段谁都读不懂的文字。
  */
 
-import { ModelError, type ModelMessage, type ModelRequest, type ModelToolSpec } from '../llm/types.ts'
+import {
+  ModelError,
+  type ModelMessage,
+  type ModelRequest,
+  type ModelStreamEvent,
+  type ModelToolSpec,
+} from '../llm/types.ts'
 import { streamChat } from '../llm/deepseek.ts'
+import { loadInstructions } from '../prompt/instructions.ts'
 import { SESSION_CONTEXT } from '../prompt/system.ts'
 import type { SessionLog } from '../session/log.ts'
 import type { ContentBlock, LiveEvent, TokenUsage } from '../session/types.ts'
+import {
+  requestApprovalOnLog,
+  toolNeedsApproval,
+  type ApprovalHandler,
+} from '../policy/approval.ts'
 import { runTool } from '../tools/index.ts'
-import type { OrchestratorApi } from '../tools/types.ts'
+import type {
+  HistoryAccess,
+  OrchestratorApi,
+  ToolAudience,
+  ToolResult,
+  TodoAccess,
+} from '../tools/types.ts'
+import { maybeCompact } from './compact.ts'
+import { renderHistoryRange } from './history.ts'
 
 /** 单次回复的输出上限。留足空间，但不让它无限写下去。 */
 const DEFAULT_MAX_TOKENS = 8192
@@ -40,6 +60,12 @@ const MAX_STEPS = 24
 const DEFAULT_TOOL_TIMEOUT_MS = 120_000
 
 export type LiveListener = (event: LiveEvent) => void
+
+/** 模型流式调用入口（默认是 streamChat；测试可替换） */
+export type StreamFn = (
+  request: ModelRequest,
+  options: { readonly apiKey: string; readonly signal: AbortSignal },
+) => AsyncIterable<ModelStreamEvent>
 
 /** 发实时事件时不用自己编号和时间 —— 由 emit 补上 */
 type LiveInput =
@@ -75,6 +101,16 @@ export interface TurnDeps {
   readonly toolTimeoutMs?: number
   /** 主控会话才有：编排类工具通过它派发 / 等待任务 */
   readonly orchestrator?: OrchestratorApi
+  /** 审批入口；缺省时写进本会话日志并等待决定 */
+  readonly approval?: ApprovalHandler
+  /** 工具角色（决定注册表里哪些名字允许被调用） */
+  readonly audience?: ToolAudience
+  /** agent 数据目录（可选，用来读取全局 AGENTS.md） */
+  readonly agentHome?: string
+  /** 上下文压缩阈值（测试用；默认读环境变量 / 常量） */
+  readonly compactThresholdTokens?: number
+  /** 测试接缝：替换模型流式调用 */
+  readonly stream?: StreamFn
 }
 
 export interface TurnHandle {
@@ -235,6 +271,47 @@ async function runTurn(
     return { reason: 'error', text: '', thinking: '', usage: undefined, error: errorMessage }
   }
 
+  // 项目约定（AGENTS.md）：turn 开始时读一次，作为 system 消息进序列（常量系统提示不变）
+  const instructions = loadInstructions({
+    workspace: deps.workspace,
+    ...(deps.agentHome === undefined ? {} : { agentHome: deps.agentHome }),
+  })
+
+  // 上下文压缩（M2）：较早的历史 → 一条 compaction 事件 + 摘要消息，原文仍在日志里。
+  // 这是优化，失败不该阻断本轮回复。
+  try {
+    await maybeCompact({
+      log,
+      model: deps.model,
+      apiKey,
+      signal: controller.signal,
+      ...(deps.compactThresholdTokens === undefined
+        ? {}
+        : { thresholdTokens: deps.compactThresholdTokens }),
+    })
+  } catch {
+    // 忽略压缩失败，继续正常对话
+  }
+
+  const history: HistoryAccess = {
+    read: (fromSeq, toSeq, maxChars) => renderHistoryRange(log, fromSeq, toSeq, maxChars),
+  }
+  const todos: TodoAccess = {
+    replace: (items) => {
+      log.append('todo/update', { items })
+      const done = items.filter((item) => item.status === 'done').length
+      return {
+        text: `待办已更新（共 ${items.length} 项，已完成 ${done} 项）。`,
+        isError: false,
+        code: null,
+      }
+    },
+  }
+  const approvalHandler: ApprovalHandler =
+    deps.approval ??
+    ((input, signal) => requestApprovalOnLog(log, input, signal))
+  const stream: StreamFn = deps.stream ?? streamChat
+
   /**
    * **对话起点：进入这一轮之前日志里的内容。**
    *
@@ -258,6 +335,9 @@ async function runTurn(
         content: SESSION_CONTEXT({ workspace: deps.workspace, sandboxMode: log.state.sandboxMode }),
       },
     ]
+    if (instructions !== null) {
+      messages.push({ role: 'system', content: instructions })
+    }
 
     for (const message of baseline) {
       if (message.role === 'user') {
@@ -287,6 +367,15 @@ async function runTurn(
         } else {
           messages.push({ role: 'assistant', content: '', toolCalls: [call] })
         }
+        continue
+      }
+      if (message.role === 'compaction') {
+        messages.push({
+          role: 'system',
+          content:
+            `【较早对话的摘要（覆盖事件 #${message.fromSeq}–#${message.toSeq}）】\n${message.summary}\n` +
+            `（如果需要原文，可调用 read_history 工具，传入 fromSeq=${message.fromSeq}、toSeq=${message.toSeq}。）`,
+        })
         continue
       }
       const text = message.blocks.filter((b) => b.kind === 'text').map((b) => b.text).join('')
@@ -352,7 +441,7 @@ async function runTurn(
       for (;;) {
         attempt += 1
         try {
-          for await (const event of streamChat(request, { apiKey, signal: controller.signal })) {
+          for await (const event of stream(request, { apiKey, signal: controller.signal })) {
             if (event.kind === 'text') {
               record.text += event.text
               emit({ kind: 'turn/delta', text: event.text })
@@ -429,14 +518,40 @@ async function runTurn(
         log.append('tool/call', { callId: call.id, name: call.name, args: call.args })
         emit({ kind: 'tool/start', callId: call.id, name: call.name })
 
+        const callArgs = asArgs(call.args)
+        let granted = true
+        if (toolNeedsApproval(call.name, log.state.sandboxMode)) {
+          const target = approvalTarget(call.name, callArgs)
+          const decision = await approvalHandler(
+            { toolName: call.name, target, args: call.args },
+            controller.signal,
+          )
+          granted = decision === 'allow'
+        }
+
         const started = Date.now()
-        const result = await runTool(call.name, asArgs(call.args), {
-          workspace: deps.workspace,
-          mode: log.state.sandboxMode,
-          signal: controller.signal,
-          defaultTimeoutMs: deps.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
-          ...(deps.orchestrator === undefined ? {} : { orchestrator: deps.orchestrator }),
-        })
+        let result: ToolResult
+        if (!granted) {
+          const target = approvalTarget(call.name, callArgs)
+          result = {
+            text:
+              `用户拒绝了这次操作（${target}）。` +
+              '请换一种不需要该操作的方式，或者告诉用户需要批准后重试。',
+            isError: true,
+            code: 'APPROVAL_DENIED',
+          }
+        } else {
+          result = await runTool(call.name, callArgs, {
+            workspace: deps.workspace,
+            mode: log.state.sandboxMode,
+            signal: controller.signal,
+            defaultTimeoutMs: deps.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
+            ...(deps.orchestrator === undefined ? {} : { orchestrator: deps.orchestrator }),
+            ...(deps.audience === undefined ? {} : { audience: deps.audience }),
+            history,
+            todos,
+          })
+        }
         const durationMs = Date.now() - started
 
         log.append('tool/result', {
@@ -493,4 +608,18 @@ function asArgs(raw: unknown): Record<string, unknown> {
     return raw as Record<string, unknown>
   }
   return { value: raw }
+}
+
+/** 审批面板上显示的动作名；同一 target 的「本会话总是允许」才会命中 */
+function approvalTarget(toolName: string, args: Record<string, unknown>): string {
+  if (toolName === 'run_command' && typeof args['command'] === 'string') {
+    return `run_command: ${args['command']}`
+  }
+  let rendered = ''
+  try {
+    rendered = JSON.stringify(args) ?? ''
+  } catch {
+    rendered = ''
+  }
+  return rendered.length > 0 ? `${toolName}: ${rendered.slice(0, 300)}` : toolName
 }

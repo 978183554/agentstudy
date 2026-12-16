@@ -11,8 +11,10 @@
 import type { ModelToolSpec } from '../llm/types.ts'
 import { editTool } from './edit.ts'
 import { listTasksTool, spawnTaskTool, waitTasksTool } from './orchestrate.ts'
+import { readHistoryTool } from './read-history.ts'
 import { readFileTool } from './read-file.ts'
 import { runCommandTool } from './run-command.ts'
+import { todoTool } from './todo.ts'
 import {
   fail,
   type ToolAudience,
@@ -28,6 +30,8 @@ const REGISTRY: readonly ToolDefinition[] = [
   spawnTaskTool,
   waitTasksTool,
   listTasksTool,
+  readHistoryTool,
+  todoTool,
 ]
 
 /**
@@ -75,6 +79,12 @@ export async function runTool(
     return fail(
       'TOOL_UNKNOWN',
       `没有叫 \`${name}\` 的工具。当前可用的工具是：${toolNames().join('、')}。`,
+    )
+  }
+  if (ctx.audience !== undefined && tool.audience !== undefined && !tool.audience.includes(ctx.audience)) {
+    return fail(
+      'TOOL_UNKNOWN',
+      `工具 \`${name}\` 对当前角色（${ctx.audience}）不可用。当前可用的工具是：${toolNames(ctx.audience).join('、')}。`,
     )
   }
 

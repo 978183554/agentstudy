@@ -542,6 +542,7 @@ const SAMPLE_DATA: Record<SessionEventType, unknown> = {
   'task/verdict': { taskId: 'task-001', verdict: 'PASS', checks: [], reasons: [] },
   'task/apply': { taskId: 'task-001', applied: true, detail: '已应用' },
   'task/close': { taskId: 'task-001', status: 'DONE', reason: '完成' },
+  'todo/update': { items: [{ text: '示例待办', status: 'pending' }] },
 }
 
 function sampleEvent(type: SessionEventType, seq: number): RawEvent {

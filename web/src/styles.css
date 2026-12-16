@@ -809,3 +809,170 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* --------------------------------------------------- 审批 / 文件浏览器 / 压缩 */
+
+.approval-panel {
+  flex: none;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: #1a1408;
+}
+
+.approval-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.approval-title {
+  color: var(--wait);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.approval-target {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.file-browser {
+  margin: auto;
+  background: #0f1217;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  width: 560px;
+  max-width: 92vw;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-browser-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.file-browser-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-browser-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.file-browser-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.file-browser-item:hover {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+
+.file-browser-item .file-icon {
+  flex: none;
+}
+
+.file-browser-error {
+  color: var(--bad);
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+.file-browser-loading {
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-browser-foot {
+  flex: none;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.msg.compaction {
+  opacity: 0.85;
+  border-left: 3px solid var(--accent);
+}
+
+.msg.compaction .body {
+  white-space: pre-wrap;
+}
+
+.todo-panel {
+  flex: none;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.todo-head {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.todo-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.todo-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  padding: 1px 0;
+}
+
+.todo-item .todo-icon {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.todo-in_progress .todo-icon {
+  color: var(--wait);
+}
+
+.todo-done .todo-icon {
+  color: var(--ok);
+}
+
+.todo-done .todo-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}

@@ -5,6 +5,7 @@ const ROLE_LABEL: Record<Message['role'], string> = {
   assistant: '助手',
   'tool-call': '调用工具',
   'tool-result': '工具结果',
+  compaction: '上下文压缩',
 }
 
 /** 超过这个长度就先折起来，别让一条结果把整屏占满 */
@@ -83,6 +84,20 @@ export function MessageRow({ message }: { message: Message }): React.JSX.Element
           </summary>
           <pre className="body mono small">{args}</pre>
         </details>
+      </article>
+    )
+  }
+
+  if (message.role === 'compaction') {
+    return (
+      <article className="msg compaction">
+        <div className="role">
+          较早对话已压缩
+          <span className="seq">
+            #{message.eventSeq} · 覆盖事件 #{message.fromSeq}–#{message.toSeq}
+          </span>
+        </div>
+        <div className="body">{message.summary}</div>
       </article>
     )
   }

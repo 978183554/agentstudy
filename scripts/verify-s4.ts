@@ -538,13 +538,13 @@ async function checkTruncate(): Promise<void> {
 async function checkRegistry(root: string): Promise<void> {
   const names = toolNames('worker')
   assert(
-    JSON.stringify(names) === JSON.stringify(['read_file', 'edit', 'run_command']),
-    `worker 工具集与顺序应当是固定的三个，实际 ${names.join(',')}`,
+    JSON.stringify(names) === JSON.stringify(['read_file', 'edit', 'run_command', 'read_history']),
+    `worker 工具集与顺序应当是固定的四个，实际 ${names.join(',')}`,
   )
   const masterNames = toolNames('master')
   assert(
-    JSON.stringify(masterNames) === JSON.stringify(['read_file', 'spawn_task', 'wait_tasks', 'list_tasks']),
-    `主控工具集与顺序应当是固定的四个，实际 ${masterNames.join(',')}`,
+    JSON.stringify(masterNames) === JSON.stringify(['read_file', 'spawn_task', 'wait_tasks', 'list_tasks', 'read_history', 'update_todos']),
+    `主控工具集与顺序应当是固定的六个，实际 ${masterNames.join(',')}`,
   )
 
   // 不认识的工具名 → 明确告诉它有哪些

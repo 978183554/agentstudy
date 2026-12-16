@@ -99,14 +99,15 @@
 - [x] **S2.7** 界面成形：左侧会话列表（按工作目录分组）+ 设置里的 API key + 模型选择（拉官方列表、可手填）；`npm run verify:s2.7` 四条全绿
 - [x] **S3** 模型接入层：DeepSeek 适配 + 流式解析 + 思考块 + 中止 + 重试；`npm run verify:s3` 五条全绿（**对着真实端点跑**）
 - [x] **S4** 工具层：`read_file` / `edit` / `run_command` + 统一截断 + 静态注册表 + 接进主循环；`npm run verify:s4` 九条全绿（见 `src/tools/README.md`）
-- [ ] **S5** 编排层接通，前端渲染真实对话 → **M0 完成**
+- [x] **S5** 编排层接通，前端渲染真实对话 → **M0 完成**
+- [x] **M1 可用** 审批 / 路径边界 / 中断 / 分页 / resume / AGENTS.md 注入 / 目录浏览器；`npm run verify:m1`
+- [x] **M2 好用** 追加式压缩 + 子 agent + todo；`npm run verify:m2`
 - [x] **O0–O4** 多 Agent 编排首版（`ORCHESTRATION-DESIGN.md`）：主控 / 执行子 Agent（git worktree）/
-  确定性校验 / 任务账本 / 崩溃恢复；`npm run verify:orchestration` 九条全绿
-- [ ] **O5** 上下文按需加载（分段摘要索引 + 展开）
+  确定性校验 / 任务账本 / 崩溃恢复；`npm run verify:orchestration` 十条全绿
+- [x] **O5** 上下文按需加载（压缩摘要 + `read_history` 区间展开）
 
-S5 之后才允许开始 M1（审批 / 路径边界 / 中断 / 分页 / resume / AGENTS.md 注入 / 目录浏览器）。
-**在 M1 跑起来之前，不许实现任何压缩、MCP、workflow、沙箱、终端相关代码。**
-（O0–O4 的编排与子 agent 是按用户要求先行实现的，其余仍按原顺序补。）
+M0 → M1 → M2 的顺序已完成。**M3（MCP / skills / hooks）与 M4（WSL/Docker / workflow / 持久终端）尚未开始。**
+下一步不再提前扩机制：先每天真实使用，把难受的地方记到 `NOTES.md`。
 
 ---
 
@@ -127,6 +128,8 @@ npm run verify:s3      # 模型接入层验收（**需要 DEEPSEEK_API_KEY**，�
 npm run verify:s4      # 工具层验收（直接调工具，不消耗 token）
 npm run verify:s4 -- --with-model   # 额外跑"接进主循环"，会调用模型
 npm run verify:orchestration        # 多 Agent 编排验收（worktree / 校验 / 账本 / 恢复，不消耗 token）
+npm run verify:m1                    # M1 验收（审批 / AGENTS.md / 目录浏览器 / 角色边界）
+npm run verify:m2                    # M2 验收（追加式压缩 / read_history / todo）
 ```
 
 ## 六、技术栈

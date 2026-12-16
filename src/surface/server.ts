@@ -27,6 +27,8 @@ import { abortSession, attachLive, isBusy, startTurn } from '../orchestrate/turn
 import { createOrchestrator, type Orchestrator } from '../orchestrate/orchestrator.ts'
 import { MASTER_SYSTEM_PROMPT } from '../prompt/system.ts'
 import { toolSpecs } from '../tools/index.ts'
+import { requestApprovalOnLog } from '../policy/approval.ts'
+import { listWorkspaceDirectory } from './fs-browse.ts'
 
 const COOKIE_NAME = 'agent_token'
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
@@ -439,6 +441,16 @@ export function createServer(deps: ServerDeps): Hono {
       messages: state.messages,
       /** 任务账本（只读投影；编排层写入的是 task/* 事件） */
       tasks: Object.values(state.tasks),
+      /** 等待用户决定的审批请求（approval/request 之后还没收到 approval/decision 的） */
+      pendingApprovals: Object.values(state.approvals)
+        .filter((approval) => approval.decision === null)
+        .map((approval) => ({
+          requestId: approval.requestId,
+          target: approval.target,
+          args: approval.args,
+        })),
+      /** 主控给用户看的待办清单（todo/update 事件投影） */
+      todos: state.todos,
     })
   })
 
@@ -479,6 +491,51 @@ export function createServer(deps: ServerDeps): Hono {
       if (isOpenFailure(log)) return c.json({ error: log.error, code: log.code }, log.status)
       const event = log.append('sandbox/mode', { mode })
       return c.json({ sessionId: log.sessionId, mode, seq: event.seq })
+    } catch (err) {
+      return c.json({ error: messageOf(err) }, 400)
+    }
+  })
+
+  // --- 审批：允许 / 拒绝（会话内总是允许） ----------------------------------
+  app.post('/api/approval', async (c) => {
+    if (!authorized(c)) return unauthorized(c)
+    try {
+      const body = await readJsonBody(c)
+      const requestId = body['requestId']
+      if (typeof requestId !== 'string' || requestId.length === 0) {
+        return c.json({ error: 'requestId 不能为空' }, 400)
+      }
+      const decision = body['decision']
+      if (decision !== 'allow' && decision !== 'deny') {
+        return c.json({ error: 'decision 只能是 allow 或 deny' }, 400)
+      }
+      const scope = body['scope'] === 'session' ? 'session' : 'once'
+
+      const log = await resolveLog(c, body['sessionId'])
+      if (isOpenFailure(log)) return c.json({ error: log.error, code: log.code }, log.status)
+
+      const existing = log.state.approvals[requestId]
+      if (existing === undefined) return c.json({ error: '没有这个审批请求' }, 404)
+      if (existing.decision !== null) return c.json({ error: '这个审批请求已经处理过了', code: 'decided' }, 409)
+
+      const event = log.append('approval/decision', { requestId, decision, scope })
+      return c.json({ sessionId: log.sessionId, requestId, decision, scope, seq: event.seq })
+    } catch (err) {
+      return c.json({ error: messageOf(err) }, 400)
+    }
+  })
+
+  // --- 目录浏览器：列出会话工作区内的一个目录 --------------------------------
+  app.get('/api/fs/list', async (c) => {
+    if (!authorized(c)) return unauthorized(c)
+    try {
+      const log = await resolveLog(c, c.req.query('sessionId'))
+      if (isOpenFailure(log)) return c.json({ error: log.error, code: log.code }, log.status)
+      const workspace = log.state.meta?.workspace ?? deps.workspace
+      const requested = c.req.query('path') ?? '.'
+      const listed = await listWorkspaceDirectory(workspace, requested)
+      if (!listed.ok) return c.json({ error: listed.message, code: listed.code }, 400)
+      return c.json(listed.value)
     } catch (err) {
       return c.json({ error: messageOf(err) }, 400)
     }
@@ -531,6 +588,9 @@ export function createServer(deps: ServerDeps): Hono {
         apiKey: () => deps.resolveApiKey().key,
         systemPrompt: MASTER_SYSTEM_PROMPT,
         tools: toolSpecs('master'),
+        audience: 'master',
+        agentHome: deps.store.root,
+        approval: (request, signal) => requestApprovalOnLog(log, request, signal),
         orchestrator,
       })
 

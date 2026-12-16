@@ -9,11 +9,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type ModelOption, type SessionDetail, type SessionsPayload, type SettingsPayload } from './api.ts'
+import { ApprovalPanel } from './ApprovalPanel.tsx'
+import { FileBrowser } from './FileBrowser.tsx'
 import { MessageRow } from './MessageRow.tsx'
 import { NewSessionDialog } from './NewSessionDialog.tsx'
 import { SettingsPanel } from './SettingsPanel.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import { TaskPanel } from './TaskPanel.tsx'
+import { TodoPanel } from './TodoPanel.tsx'
 import { useSessionStream } from './useSessionStream.ts'
 
 const LAST_SESSION_KEY = 'agent.lastSessionId'
@@ -32,6 +35,7 @@ export function App(): React.JSX.Element {
   const [sending, setSending] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showNewSession, setShowNewSession] = useState(false)
+  const [showFiles, setShowFiles] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
   const loading = useRef(false)
@@ -275,6 +279,31 @@ export function App(): React.JSX.Element {
     [sessionId, loadDetail],
   )
 
+  const decideApproval = useCallback(
+    async (
+      requestId: string,
+      decision: 'allow' | 'deny',
+      scope: 'once' | 'session',
+    ): Promise<void> => {
+      if (sessionId === null) return
+      try {
+        await api.decideApproval(sessionId, requestId, decision, scope)
+        await loadDetail(sessionId)
+      } catch (err) {
+        setProblem(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [sessionId, loadDetail],
+  )
+
+  const pickFile = useCallback((relativePath: string): void => {
+    setDraft((prev) => {
+      const prefix = prev.length === 0 || /\s$/.test(prev) ? prev : `${prev} `
+      return `${prefix}${relativePath}`
+    })
+    setShowFiles(false)
+  }, [])
+
   // ---------------------------------------------------------------------
   // 画
   // ---------------------------------------------------------------------
@@ -308,6 +337,14 @@ export function App(): React.JSX.Element {
           <span className="muted mono">seq {detail?.lastSeq ?? 0}</span>
           <button className="icon-btn" onClick={() => setShowSettings(true)} title="设置">
             ⚙
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => setShowFiles(true)}
+            title="浏览工作区文件"
+            disabled={sessionId === null}
+          >
+            📁
           </button>
         </header>
 
@@ -374,6 +411,13 @@ export function App(): React.JSX.Element {
             <span className="muted">工具可能跑一会儿，比如测试或构建</span>
           </div>
         ) : null}
+
+        <ApprovalPanel
+          approvals={detail?.pendingApprovals ?? []}
+          onDecide={decideApproval}
+        />
+
+        <TodoPanel todos={detail?.todos ?? []} />
 
         <TaskPanel tasks={detail?.tasks ?? []} />
 
@@ -511,6 +555,14 @@ export function App(): React.JSX.Element {
           models={models.list}
           onCancel={() => setShowNewSession(false)}
           onCreate={createSession}
+        />
+      ) : null}
+
+      {showFiles && sessionId !== null ? (
+        <FileBrowser
+          sessionId={sessionId}
+          onClose={() => setShowFiles(false)}
+          onPick={pickFile}
         />
       ) : null}
     </div>

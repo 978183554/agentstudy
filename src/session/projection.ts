@@ -25,6 +25,7 @@ import {
   type SessionEventType,
   type TaskAcceptanceData,
   type TaskStatus,
+  type TodoItemData,
   type VerdictData,
 } from './types.ts'
 
@@ -56,6 +57,26 @@ export type Message =
       readonly code?: string | null
       readonly durationMs?: number
     }
+  | {
+      /**
+       * 压缩摘要。它不是对话的一方，而是"前面被压缩区间的替身"，
+       * 原文事件仍然完整留在日志里，可以用 `read_history` 工具展开。
+       */
+      readonly role: 'compaction'
+      readonly eventSeq: Seq
+      readonly fromSeq: Seq
+      readonly toSeq: Seq
+      readonly summary: string
+    }
+
+/** 审批面板里的一条待决 / 已决请求。由 approval/* 事件折叠出来。 */
+export interface ApprovalView {
+  readonly requestId: string
+  readonly target: string
+  readonly args: unknown
+  readonly decision: 'allow' | 'deny' | null
+  readonly scope: 'once' | 'session' | null
+}
 
 /** 会进入模型上下文的一条消息。`deriveMessages` 返回的就是它。 */
 export type SessionMessage = Message
@@ -87,6 +108,10 @@ export interface SessionState {
   readonly messages: readonly Message[]
   /** 任务账本（只用于控制面与界面；不会进入模型上下文） */
   readonly tasks: Readonly<Record<string, TaskView>>
+  /** 审批请求（控制面；不进入模型上下文） */
+  readonly approvals: Readonly<Record<string, ApprovalView>>
+  /** 主控的待办清单（控制面；不进入模型上下文） */
+  readonly todos: readonly TodoItemData[]
   readonly openTurn: number | null
   readonly lastStep: number | null
   readonly sandboxMode: SandboxMode | null
@@ -99,6 +124,8 @@ export const INITIAL_STATE: SessionState = {
   meta: null,
   messages: [],
   tasks: {},
+  approvals: {},
+  todos: [],
   openTurn: null,
   lastStep: null,
   sandboxMode: null,
@@ -117,6 +144,7 @@ export const MESSAGE_EVENT_TYPES: ReadonlySet<SessionEventType> = new Set<Sessio
   'assistant/frame',
   'tool/call',
   'tool/result',
+  'compaction',
 ])
 
 /**
@@ -201,6 +229,71 @@ export function applyEvent(state: SessionState, event: RawEvent): SessionState {
 
   if (isEventType(event, 'model/change')) {
     return { ...next, model: event.data.model }
+  }
+
+  if (isEventType(event, 'todo/update')) {
+    return { ...next, todos: event.data.items }
+  }
+
+  // ---- 审批事件：只改控制面，不改模型可见的消息序列 ------------------------
+  if (isEventType(event, 'approval/request')) {
+    return {
+      ...next,
+      approvals: {
+        ...state.approvals,
+        [event.data.requestId]: {
+          requestId: event.data.requestId,
+          target: event.data.target,
+          args: event.data.args,
+          decision: null,
+          scope: null,
+        } satisfies ApprovalView,
+      },
+    }
+  }
+
+  if (isEventType(event, 'approval/decision')) {
+    const existing = state.approvals[event.data.requestId]
+    if (existing === undefined) return next
+    return {
+      ...next,
+      approvals: {
+        ...state.approvals,
+        [event.data.requestId]: {
+          ...existing,
+          decision: event.data.decision,
+          scope: event.data.scope,
+        },
+      },
+    }
+  }
+
+  // ---- 压缩：用一条摘要消息替换被压缩的消息区间；原始事件永远留在日志里 ----
+  if (isEventType(event, 'compaction')) {
+    const { fromSeq, toSeq } = event.data
+    if (fromSeq > toSeq) return next
+    const isCovered = (message: Message): boolean =>
+      message.role !== 'compaction' &&
+      message.eventSeq >= fromSeq &&
+      message.eventSeq <= toSeq
+    const firstIndex = state.messages.findIndex((message) => isCovered(message))
+    if (firstIndex === -1) return next
+
+    const remaining = state.messages.filter((message) => !isCovered(message))
+    const keptBefore = state.messages
+      .slice(0, firstIndex)
+      .filter((message) => !isCovered(message)).length
+    const summary: Message = {
+      role: 'compaction',
+      eventSeq: event.seq,
+      fromSeq,
+      toSeq,
+      summary: event.data.summary,
+    }
+    return {
+      ...next,
+      messages: [...remaining.slice(0, keptBefore), summary, ...remaining.slice(keptBefore)],
+    }
   }
 
   // ---- 任务事件：只改任务账本，不改模型可见的消息序列 ----------------------
@@ -302,8 +395,6 @@ export function applyEvent(state: SessionState, event: RawEvent): SessionState {
     }
   }
 
-  // compaction 在 M2 才实现：那时这里会变成「记录一个被压缩的区间」，
-  // 由 deriveMessages 跳过它覆盖的区间 —— 原文永远留在日志里。
   // approval/*、step/end、turn/end(已处理) 等只影响 UI，不影响消息序列。
 
   return next

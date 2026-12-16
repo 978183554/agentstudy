@@ -175,3 +175,17 @@ npm run verify:s4 -- --with-model    # 额外跑"接进主循环"，会调用模
 - 带引号的命令全跑不起来（`cmd` 参数转义）
 - 中止路径卡死 300 秒（在等永远不触发的 `close` 事件，应该等 `exit`）
 - 进程树终止顺序写反，孙进程残留
+
+---
+
+## 七、M1/M2 新增工具
+
+- `read_history`：按事件区间展开被压缩的原始对话（O5 按需加载）。
+- `update_todos`：主控维护给用户看的待办清单（写成 `todo/update` 事件）。
+- 注册表按角色（`audience`）过滤：主控只有 `read_file` + 编排/历史/todo 工具；
+  worker 只有 `read_file` / `edit` / `run_command` / `read_history`。
+  `runTool` 运行时还会再拦一次越权的工具名（模型可能编一个没给它的名字）。
+- 只读模式下 `run_command` 一律拒绝；可写工作区下每条命令都要用户审批
+  （允许一次 / 本会话总是允许 / 拒绝；无人应答、超时或取消都按拒绝）。
+
+验收：`npm run verify:m1`（8 条）、`npm run verify:m2`（6 条）。

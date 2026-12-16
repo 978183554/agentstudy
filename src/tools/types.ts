@@ -61,6 +61,11 @@ export const TOOL_ERROR = {
   TASK_CONFLICT: 'TASK_CONFLICT',
   TASK_FAILED: 'TASK_FAILED',
   TASK_NOT_FOUND: 'TASK_NOT_FOUND',
+
+  // 审批与历史展开
+  APPROVAL_DENIED: 'APPROVAL_DENIED',
+  HISTORY_UNAVAILABLE: 'HISTORY_UNAVAILABLE',
+  TODO_UNAVAILABLE: 'TODO_UNAVAILABLE',
 } as const
 
 export type ToolErrorCode = (typeof TOOL_ERROR)[keyof typeof TOOL_ERROR]
@@ -88,6 +93,27 @@ export interface ToolContext {
   readonly defaultTimeoutMs: number
   /** 只有主控会话的 turn 会传：编排类工具通过它派发/等待任务 */
   readonly orchestrator?: OrchestratorApi
+  /** 会话历史只读访问（`read_history` 工具用来展开被压缩的原文）；由 turn 层注入 */
+  readonly history?: HistoryAccess
+  /** 主控的待办清单写入入口；由 turn 层注入（会写成 todo/update 事件） */
+  readonly todos?: TodoAccess
+  /** 当前调用者的角色。工具注册表据此拦住越权的工具名（模型可能编出一个没给它的工具） */
+  readonly audience?: ToolAudience
+}
+
+/** 给工具层的最小历史接口：正文渲染仍由编排层（持有日志的一方）负责。 */
+export interface HistoryAccess {
+  /** 展开事件区间 [fromSeq, toSeq] 的原始内容，按 maxChars 截断 */
+  read(fromSeq: number, toSeq: number, maxChars: number): ToolResult
+}
+
+export interface TodoItem {
+  readonly text: string
+  readonly status: 'pending' | 'in_progress' | 'done'
+}
+
+export interface TodoAccess {
+  replace(items: readonly TodoItem[]): ToolResult
 }
 
 /**

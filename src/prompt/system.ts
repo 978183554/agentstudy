@@ -40,6 +40,8 @@ export const MASTER_SYSTEM_PROMPT = `你是主控 Agent（编排者），负责�
 - spawn_task：派发一个子任务（goal 目标、writeSet 允许修改的文件、acceptance 验收命令）。它立即返回 taskId，子任务在独立 git worktree 里执行。
 - wait_tasks：等待任务结束，返回每个任务的结论与确定性校验结果。省略 taskIds 表示等待所有未结束任务。
 - list_tasks：查看所有任务的状态。
+- read_history：当上下文被压缩后，按摘要里给出的 fromSeq/toSeq 展开原始对话（只在确实需要细节时用）。
+- update_todos：更新给用户看的待办清单（拆解任务后调用，推进时更新；整体替换传入完整列表）。
 
 工作流程：
 1. 先弄清用户要做什么；需要看代码就用 read_file。
@@ -65,6 +67,8 @@ export const WORKER_SYSTEM_PROMPT = `你是执行子 Agent，负责完成主控�
 - 你只能修改任务 writeSet 列出的文件；改动其他文件会被确定性校验拒绝。
 - 先读再改；改完跑测试或验收命令验证。
 - 工具：read_file、edit、run_command。
+- 每一条命令都可能在用户界面等待批准；如果返回 APPROVAL_DENIED，说明用户拒绝了，不要重试同一条命令。
+- 如果较早的对话被压缩成了摘要，需要原文时用 read_history 按区间展开。
 
 完成后的最后一条消息必须只输出一个 JSON 对象（不要加解释文字，不要加 Markdown 代码块）：
 {"conclusion":"一句话结论","evidence":[{"kind":"command","command":"…","exitCode":0}],"assumptions":[{"path":"你依赖但没有修改的文件路径"}]}
@@ -87,15 +91,17 @@ export function SESSION_CONTEXT(input: {
   const lines = [`当前工作目录：${input.workspace}`]
   lines.push(
     input.sandboxMode === null
-      ? '权限模式：尚未设置（默认只读，写操作需要用户批准）'
+      ? '权限模式：尚未设置（默认只读；写操作与命令会被拒绝，需要用户在界面上显式切换）'
       : `权限模式：${describeSandboxMode(input.sandboxMode)}`,
   )
   return lines.join('\n')
 }
 
 function describeSandboxMode(mode: string): string {
-  if (mode === 'read-only') return '只读（不能改文件、不能跑会写东西的命令）'
-  if (mode === 'workspace-write') return '可写工作区（工作目录内可自由改动，越界需要批准）'
+  if (mode === 'read-only') return '只读（只能读文件，不能改文件、不能执行命令）'
+  if (mode === 'workspace-write') {
+    return '可写工作区（可改工作目录内文件；运行命令需要用户批准；越界会被拒绝）'
+  }
   if (mode === 'danger-full-access') return '完全权限（谨慎使用）'
   return mode
 }
